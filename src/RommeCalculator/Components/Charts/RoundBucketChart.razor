@@ -1,0 +1,98 @@
+@* Balken = Ø Punkte je Spielachtel, Linie = Wahrscheinlichkeit, die jeweilige Runde zu gewinnen. *@
+
+<div class="chart-wrap">
+    <svg viewBox="0 0 300 190" class="bucket-chart" preserveAspectRatio="xMidYMid meet">
+        <line x1="30" y1="@BaselineY" x2="290" y2="@BaselineY" class="chart-axis" />
+
+        @foreach (var bar in Bars)
+        {
+            <rect x="@bar.X" y="@bar.Y" width="@bar.Width" height="@bar.Height" rx="2" class="chart-bar" />
+            @if (bar.SampleSize > 0)
+            {
+                @SvgText(bar.X + bar.Width / 2, bar.Y - 4, "chart-value-label", bar.AveragePoints.ToString("0.#"))
+            }
+            @SvgText(bar.X + bar.Width / 2, BaselineY + 14, "chart-axis-label", bar.Label)
+        }
+
+        @foreach (var segment in ProbabilitySegments)
+        {
+            <polyline points="@PointsAttribute(segment)" class="chart-line" />
+        }
+        @foreach (var point in ProbabilityPoints)
+        {
+            <circle cx="@point.X" cy="@point.Y" r="3" class="chart-dot" />
+        }
+    </svg>
+    <div class="chart-legend">
+        <span><span class="legend-swatch legend-swatch-bar"></span> Ø Punkte je Achtel</span>
+        <span><span class="legend-swatch legend-swatch-line"></span> Rundensieg-Wahrscheinlichkeit</span>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public List<RoundBucketStat> Buckets { get; set; } = [];
+
+    private const double Left = 30, Right = 290, Top = 10, BaselineY = 154;
+    private const int BucketCount = 8;
+
+    private List<BarVm> Bars = [];
+    private List<PointVm> ProbabilityPoints = [];
+    private List<List<PointVm>> ProbabilitySegments = [];
+
+    protected override void OnParametersSet()
+    {
+        var ordered = Buckets.OrderBy(b => b.BucketIndex).ToList();
+        var maxPoints = Math.Max(1.0, ordered.Count == 0 ? 1.0 : ordered.Max(b => b.AveragePoints));
+        var slotWidth = (Right - Left) / BucketCount;
+        var barWidth = slotWidth * 0.6;
+
+        Bars = ordered.Select((b, i) =>
+        {
+            var height = maxPoints <= 0 ? 0 : b.AveragePoints / maxPoints * (BaselineY - Top);
+            var x = Left + i * slotWidth + (slotWidth - barWidth) / 2;
+            return new BarVm(x, BaselineY - height, barWidth, height, $"{b.BucketIndex}/8", b.AveragePoints, b.SampleSize);
+        }).ToList();
+
+        var points = ordered.Select((b, i) =>
+        {
+            if (b.RoundWinProbability is null) return (PointVm?)null;
+            var x = Left + i * slotWidth + slotWidth / 2;
+            var y = Top + (1 - b.RoundWinProbability.Value) * (BaselineY - Top);
+            return new PointVm(x, y);
+        }).ToList();
+
+        ProbabilityPoints = points.Where(p => p is not null).Select(p => p!.Value).ToList();
+
+        ProbabilitySegments = [];
+        var current = new List<PointVm>();
+        foreach (var p in points)
+        {
+            if (p is null)
+            {
+                if (current.Count > 1) ProbabilitySegments.Add(current);
+                current = [];
+            }
+            else
+            {
+                current.Add(p.Value);
+            }
+        }
+        if (current.Count > 1) ProbabilitySegments.Add(current);
+    }
+
+    private static string PointsAttribute(List<PointVm> segment) =>
+        string.Join(" ", segment.Select(p => $"{p.X.ToString(System.Globalization.CultureInfo.InvariantCulture)},{p.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}"));
+
+    private static MarkupString SvgText(double x, double y, string cssClass, string content, string anchor = "middle")
+    {
+        var encoded = System.Net.WebUtility.HtmlEncode(content);
+        var ix = x.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var iy = y.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var anchorAttr = anchor == "middle" ? "" : $" text-anchor=\"{anchor}\"";
+        return new MarkupString($"<text x=\"{ix}\" y=\"{iy}\" class=\"{cssClass}\"{anchorAttr}>{encoded}</text>");
+    }
+
+    private record BarVm(double X, double Y, double Width, double Height, string Label, double AveragePoints, int SampleSize);
+    private record struct PointVm(double X, double Y);
+}

@@ -1,0 +1,95 @@
+@page "/games/new"
+@rendermode InteractiveServer
+@inject PlayerService PlayerService
+@inject GameService GameService
+@inject NavigationManager NavigationManager
+
+<h1 class="page-title">Neues Spiel</h1>
+
+@if (players is null)
+{
+    <p class="muted">Lade...</p>
+}
+else if (players.Count < GameService.MinPlayers)
+{
+    <div class="empty-state">
+        Du brauchst mindestens @GameService.MinPlayers Spieler, um ein Spiel zu starten.<br />
+        <a href="/players">Spieler anlegen →</a>
+    </div>
+}
+else
+{
+    <div class="card">
+        <h2 class="card-title">Spieler auswählen (@selectedOrder.Count / @GameService.MaxPlayers)</h2>
+        <p class="muted">Tippe die Spieler in der Reihenfolge an, in der sie geben sollen. Der erste gibt in Runde 1.</p>
+
+        <div class="chip-grid">
+            @foreach (var player in players)
+            {
+                var order = selectedOrder.IndexOf(player.Id);
+                var isSelected = order >= 0;
+                <div class="chip @(isSelected ? "selected" : "")" @onclick="() => ToggleSelection(player.Id)">
+                    <span>@player.Name</span>
+                    @if (isSelected)
+                    {
+                        <span class="chip-order">@(order + 1)</span>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger">@errorMessage</div>
+    }
+
+    <button class="btn btn-primary" disabled="@(!CanStart)" @onclick="StartGameAsync">
+        Spiel starten
+    </button>
+}
+
+@code {
+    private List<Player>? players;
+    private List<int> selectedOrder = [];
+    private string? errorMessage;
+
+    private bool CanStart => selectedOrder.Count >= GameService.MinPlayers && selectedOrder.Count <= GameService.MaxPlayers;
+
+    protected override async Task OnInitializedAsync()
+    {
+        players = await PlayerService.GetActivePlayersAsync();
+    }
+
+    private void ToggleSelection(int playerId)
+    {
+        errorMessage = null;
+        if (selectedOrder.Contains(playerId))
+        {
+            selectedOrder.Remove(playerId);
+        }
+        else
+        {
+            if (selectedOrder.Count >= GameService.MaxPlayers)
+            {
+                errorMessage = $"Maximal {GameService.MaxPlayers} Spieler pro Spiel.";
+                return;
+            }
+            selectedOrder.Add(playerId);
+        }
+    }
+
+    private async Task StartGameAsync()
+    {
+        errorMessage = null;
+        try
+        {
+            var game = await GameService.CreateGameAsync(selectedOrder);
+            NavigationManager.NavigateTo($"/games/{game.Id}");
+        }
+        catch (ArgumentException ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+}

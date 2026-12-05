@@ -1,0 +1,103 @@
+<div class="chart-wrap">
+    <svg viewBox="0 0 300 190" class="cumulative-chart" preserveAspectRatio="xMidYMid meet">
+        <line x1="34" y1="@BaselineY" x2="290" y2="@BaselineY" class="chart-axis" />
+        @SvgText(30, Top + 4, "chart-axis-label", MaxValue.ToString("0"), "end")
+        @SvgText(30, BaselineY + 4, "chart-axis-label", MinValue.ToString("0"), "end")
+
+        @foreach (var label in RoundLabels)
+        {
+            @SvgText(label.X, BaselineY + 14, "chart-axis-label", label.Text)
+        }
+
+        @foreach (var line in Lines)
+        {
+            <polyline points="@line.PointsAttribute" class="chart-line" style="stroke: @line.Color;" />
+            @foreach (var p in line.Points)
+            {
+                <circle cx="@p.X" cy="@p.Y" r="2.5" style="fill: @line.Color;" />
+            }
+        }
+    </svg>
+    <div class="chart-legend">
+        @foreach (var line in Lines)
+        {
+            <span><span class="legend-swatch" style="background: @line.Color;"></span> @line.PlayerName</span>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public List<GameParticipant> Participants { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public List<RoundCumulative> Data { get; set; } = [];
+
+    private const double Left = 34, Right = 290, Top = 10, BaselineY = 154;
+    private static readonly string[] Palette = ["#3b82f6", "#22c55e", "#f59e0b", "#ef4444", "#a855f7", "#06b6d4"];
+
+    private double MinValue;
+    private double MaxValue;
+    private List<LineVm> Lines = [];
+    private List<(double X, string Text)> RoundLabels = [];
+
+    protected override void OnParametersSet()
+    {
+        var ordered = Participants.OrderBy(p => p.TurnOrder).ToList();
+        var rounds = Data.OrderBy(d => d.RoundNumber).ToList();
+
+        if (rounds.Count == 0 || ordered.Count == 0)
+        {
+            Lines = [];
+            RoundLabels = [];
+            MinValue = 0;
+            MaxValue = 1;
+            return;
+        }
+
+        var allValues = rounds.SelectMany(r => r.CumulativeByParticipant.Values).ToList();
+        MinValue = Math.Min(0, allValues.Count == 0 ? 0 : allValues.Min());
+        MaxValue = Math.Max(1, allValues.Count == 0 ? 1 : allValues.Max());
+        var range = MaxValue - MinValue;
+
+        double XFor(int index) => rounds.Count == 1
+            ? (Left + Right) / 2
+            : Left + index / (double)(rounds.Count - 1) * (Right - Left);
+
+        double YFor(int value) => BaselineY - (value - MinValue) / range * (BaselineY - Top);
+
+        Lines = ordered.Select((participant, i) =>
+        {
+            var points = rounds.Select((r, idx) => new PointVm(
+                XFor(idx),
+                YFor(r.CumulativeByParticipant.GetValueOrDefault(participant.Id, 0))
+            )).ToList();
+
+            return new LineVm(
+                participant.Player.Name,
+                Palette[i % Palette.Length],
+                points,
+                string.Join(" ", points.Select(p => $"{p.X.ToString(System.Globalization.CultureInfo.InvariantCulture)},{p.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}"))
+            );
+        }).ToList();
+
+        var labelStep = Math.Max(1, (int)Math.Ceiling(rounds.Count / 6.0));
+        RoundLabels = rounds
+            .Select((r, idx) => (idx, r.RoundNumber))
+            .Where(x => x.idx % labelStep == 0 || x.idx == rounds.Count - 1)
+            .Select(x => (XFor(x.idx), x.RoundNumber.ToString()))
+            .ToList();
+    }
+
+    private static MarkupString SvgText(double x, double y, string cssClass, string content, string anchor = "middle")
+    {
+        var encoded = System.Net.WebUtility.HtmlEncode(content);
+        var ix = x.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var iy = y.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var anchorAttr = anchor == "middle" ? "" : $" text-anchor=\"{anchor}\"";
+        return new MarkupString($"<text x=\"{ix}\" y=\"{iy}\" class=\"{cssClass}\"{anchorAttr}>{encoded}</text>");
+    }
+
+    private record LineVm(string PlayerName, string Color, List<PointVm> Points, string PointsAttribute);
+    private record struct PointVm(double X, double Y);
+}

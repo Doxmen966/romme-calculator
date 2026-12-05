@@ -1,0 +1,10 @@
+services:
+  romme-calculator:
+    build: .
+    image: romme-calculator:latest
+    container_name: romme-calculator
+    restart: unless-stopped
+    ports:
+      - "1235:8080"
+    volumes:
+      - ./data:/data

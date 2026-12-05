@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RommeCalculator/RommeCalculator.csproj" />
+  </Folder>
+</Solution>
