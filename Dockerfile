@@ -1,18 +1,33 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
-WORKDIR /src
-
-COPY src/RommeCalculator/ src/RommeCalculator/
-RUN dotnet publish src/RommeCalculator/RommeCalculator.csproj -c Release -o /app/publish
-
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM node:26-alpine AS build
 WORKDIR /app
 
-COPY --from=build /app/publish .
+# better-sqlite3 kompiliert sich beim Installieren immer aus dem Quellcode (kein Prebuilt-Binary),
+# dafür wird ein C/C++-Build-Toolchain benötigt.
+RUN apk add --no-cache python3 make g++
 
-ENV ASPNETCORE_URLS=http://+:8080
-ENV DataDirectory=/data
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+# Nur für den Build-Schritt benötigt (SvelteKit validiert Env-Variablen beim Bauen);
+# der tatsächliche Pfad zur Datenbank wird zur Laufzeit über DATABASE_URL gesetzt.
+ENV DATABASE_URL=build-placeholder.db
+RUN npm run build
+RUN npm prune --omit=dev
+
+FROM node:26-alpine AS final
+WORKDIR /app
+
+COPY --from=build /app/build build/
+COPY --from=build /app/node_modules node_modules/
+COPY --from=build /app/package.json package.json
+COPY --from=build /app/drizzle drizzle/
+
+ENV NODE_ENV=production
+ENV PORT=8080
+ENV DATABASE_URL=/data/romme.db
 
 EXPOSE 8080
 VOLUME ["/data"]
 
-ENTRYPOINT ["dotnet", "RommeCalculator.dll"]
+CMD ["node", "build"]

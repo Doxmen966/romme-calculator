@@ -1,11 +1,17 @@
 {
-  "version": "0.0.1",
-  "configurations": [
-    {
-      "name": "romme-calculator",
-      "runtimeExecutable": "dotnet",
-      "runtimeArgs": ["run", "--project", "src/RommeCalculator", "--urls", "http://localhost:5019"],
-      "port": 5019
-    }
-  ]
+	"version": "0.0.1",
+	"configurations": [
+		{
+			"name": "romme-calculator",
+			"runtimeExecutable": "npm",
+			"runtimeArgs": ["run", "dev", "--", "--port", "5173", "--host", "127.0.0.1"],
+			"port": 5173
+		},
+		{
+			"name": "romme-calculator-prod",
+			"runtimeExecutable": "sh",
+			"runtimeArgs": ["scripts/run-prod-preview.sh"],
+			"port": 5174
+		}
+	]
 }
