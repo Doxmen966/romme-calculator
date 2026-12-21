@@ -1,30 +1,28 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import Icon from './Icon.svelte';
 
 	const items = [
-		{ href: '/', icon: '🏠', label: 'Start', exact: true },
-		{ href: '/players', icon: '👥', label: 'Spieler', exact: false },
-		{ href: '/games/new', icon: '➕', label: 'Neu', exact: false },
-		{ href: '/history', icon: '📜', label: 'Verlauf', exact: false },
-		{ href: '/statistics', icon: '📊', label: 'Statistik', exact: false },
-		{ href: '/payments', icon: '💶', label: 'Zahlungen', exact: false }
+		{ href: '/', icon: 'home', label: 'Start' },
+		{ href: '/history', icon: 'history', label: 'Verlauf' },
+		{ href: '/games/new', icon: 'plus', label: 'Neues Spiel' },
+		{ href: '/statistics', icon: 'chart', label: 'Statistik' },
+		{ href: '/payments', icon: 'coins', label: 'Kasse' }
 	] as const;
-
-	function isActive(href: string, exact: boolean): boolean {
-		const path = page.url.pathname;
-		return exact ? path === href : path === href || path.startsWith(href + '/');
-	}
 </script>
 
-<nav class="bottom-nav">
+<nav class="bottom-nav" aria-label="Hauptnavigation">
 	{#each items as item (item.href)}
+		{@const active = page.url.pathname === item.href}
 		<a
 			href={resolve(item.href)}
 			class="bottom-nav-item"
-			class:active={isActive(item.href, item.exact)}
+			class:active
+			class:primary={item.icon === 'plus'}
+			aria-current={active ? 'page' : undefined}
 		>
-			<span class="bottom-nav-icon">{item.icon}</span>
+			<span class="bottom-nav-icon"><Icon name={item.icon} /></span>
 			<span>{item.label}</span>
 		</a>
 	{/each}

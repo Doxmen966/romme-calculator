@@ -9,13 +9,12 @@ import { version } from '$app/env';
 declare const self: ServiceWorkerGlobalScope;
 
 const CACHE_NAME = `romme-cache-${version}`;
-// App-Hülle (gebaute JS/CSS-Bundles + statische Dateien) + Startseite, damit ein Wiederaufruf
-// nach gesperrtem Bildschirm sofort aus dem Cache kommt, statt auf einen Netzwerk-Roundtrip zu warten.
+// App-Hülle (gebaute JS/CSS-Bundles + statische Dateien). Seiten selbst gehören nicht dazu, sonst
+// zeigt die App veraltete Spielstände.
 const PRECACHE_URLS = [
 	...immutable.map((f) => f.path),
 	...assets.map((f) => f.path),
-	...prerendered.map((f) => f.path),
-	'/'
+	...prerendered.map((f) => f.path)
 ];
 
 self.addEventListener('install', (event) => {
@@ -39,29 +38,31 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-	if (event.request.method !== 'GET') return;
+	const { request } = event;
+	const url = new URL(request.url);
+	if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-	const url = new URL(event.request.url);
-	const isStaticAsset = PRECACHE_URLS.includes(url.pathname);
-
-	event.respondWith(
-		(async () => {
-			const cache = await caches.open(CACHE_NAME);
-
-			if (isStaticAsset) {
-				const cached = await cache.match(event.request);
-				if (cached) return cached;
-			}
-
-			try {
-				const response = await fetch(event.request);
-				if (response.ok) await cache.put(event.request, response.clone());
-				return response;
-			} catch (err) {
-				const cached = await cache.match(event.request);
-				if (cached) return cached;
-				throw err;
-			}
-		})()
-	);
+	if (PRECACHE_URLS.includes(url.pathname)) {
+		event.respondWith(
+			caches
+				.open(CACHE_NAME)
+				.then(async (cache) => (await cache.match(url.pathname)) ?? fetch(request))
+		);
+	} else if (request.mode === 'navigate' && !url.pathname.startsWith('/settings/backup')) {
+		// Immer den aktuellen Stand laden; nur ohne Verbindung den zuletzt gesehenen zeigen.
+		event.respondWith(
+			(async () => {
+				const cache = await caches.open(CACHE_NAME);
+				try {
+					const response = await fetch(request);
+					if (response.ok && !response.redirected) await cache.put(request, response.clone());
+					return response;
+				} catch (err) {
+					const cached = await cache.match(request);
+					if (cached) return cached;
+					throw err;
+				}
+			})()
+		);
+	}
 });

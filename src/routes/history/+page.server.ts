@@ -1,21 +1,23 @@
-import { fail } from '@sveltejs/kit';
 import { deleteGame, getFinishedGames } from '#lib/server/games.js';
 import { formString } from '#lib/server/form.js';
+import { getStandings } from '#lib/scoring.js';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async () => {
-	return { games: await getFinishedGames() };
-};
+export const load: PageServerLoad = () => ({
+	games: getFinishedGames().map((game) => {
+		const names = new Map(game.participants.map((p) => [p.id, p.player.name]));
+		return {
+			id: game.id,
+			date: game.finishedAt ?? game.startedAt,
+			rounds: game.rounds.length,
+			standings: getStandings(game).map((s) => ({ ...s, name: names.get(s.participantId)! }))
+		};
+	})
+});
 
 export const actions: Actions = {
 	remove: async ({ request }) => {
 		const data = await request.formData();
-		const gameId = formString(data.get('gameId'));
-
-		try {
-			await deleteGame(gameId);
-		} catch (err) {
-			return fail(400, { error: (err as Error).message });
-		}
+		deleteGame(formString(data.get('gameId')));
 	}
 };

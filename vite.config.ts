@@ -10,7 +10,9 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter()
+			adapter: adapter(),
+			// Eigene Prüfung in src/hooks.server.ts
+			csrf: { trustedOrigins: ['*'] }
 		})
 	]
 });

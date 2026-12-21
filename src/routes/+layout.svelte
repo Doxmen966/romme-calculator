@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import BottomNav from '#lib/components/BottomNav.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import { browser, dev } from '$app/env';
 	import { resolve } from '$app/paths';
 	import type { LayoutProps } from './$types';
@@ -12,35 +13,18 @@
 	}
 </script>
 
-<div class="app-shell">
-	<header class="app-header">
-		<span class="app-title">🃏 Romme Rechner</span>
-		<a
-			href={resolve('/settings')}
-			class="settings-link"
-			title="Einstellungen"
-			aria-label="Einstellungen"
-		>
-			⚙️
+<header class="app-header">
+	<a href={resolve('/')} class="app-title"><span aria-hidden="true">♥</span> Rommé</a>
+	<nav aria-label="Verwaltung">
+		<a href={resolve('/players')} class="icon-btn" aria-label="Spieler"><Icon name="players" /></a>
+		<a href={resolve('/settings')} class="icon-btn" aria-label="Einstellungen">
+			<Icon name="settings" />
 		</a>
-	</header>
+	</nav>
+</header>
 
-	<main class="app-content">
-		{@render children()}
-	</main>
+<main class="app-content">
+	{@render children()}
+</main>
 
-	<BottomNav />
-</div>
-
-<style>
-	.app-header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-	}
-
-	.settings-link {
-		font-size: 1.2rem;
-		line-height: 1;
-	}
-</style>
+<BottomNav />

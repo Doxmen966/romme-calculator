@@ -1,50 +1,68 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import type { ActionData, PageData } from './$types';
+	import { resolve } from '$app/paths';
+	import type { PageProps } from './$types';
 
-	let { data, form }: { data: PageData; form: ActionData } = $props();
-
-	let saved = $state(false);
+	let { data, form }: PageProps = $props();
 </script>
+
+<svelte:head><title>Einstellungen · Rommé</title></svelte:head>
 
 <h1 class="page-title">Einstellungen</h1>
 
-{#if form?.error}
-	<div class="alert alert-danger">{form.error}</div>
-{/if}
-{#if saved}
-	<div class="alert alert-success">Gespeichert.</div>
+{#if form && 'error' in form}
+	<div class="alert alert-danger" role="alert">{form.error}</div>
+{:else if form && 'message' in form}
+	<div class="alert alert-success" role="status">{form.message}</div>
 {/if}
 
-<div class="card">
-	<h2 class="card-title">Geld-Tracking</h2>
-	<p class="muted">
-		Standard-Cent-Betrag pro Punkt, der beim Start eines neuen Spiels vorausgefüllt wird. Leer
-		lassen, um Geld-Tracking standardmäßig zu deaktivieren.
-	</p>
+<section class="card">
+	<h2 class="card-title">Spielen um Geld</h2>
 	<form
 		method="POST"
 		action="?/save"
-		use:enhance={() => {
-			saved = false;
-			return async ({ update }) => {
-				await update();
-				saved = true;
-			};
-		}}
+		use:enhance={() =>
+			({ update }) =>
+				update({ reset: false })}
 	>
-		<div class="form-group">
-			<label class="form-label" for="defaultCentsPerPoint">Cent pro Punkt</label>
-			<input
-				id="defaultCentsPerPoint"
-				class="form-control"
-				name="defaultCentsPerPoint"
-				type="text"
-				inputmode="decimal"
-				placeholder="z.B. 0.5"
-				value={data.defaultCentsPerPoint ?? ''}
-			/>
-		</div>
-		<button type="submit" class="btn btn-primary">Speichern</button>
+		<label class="form-label" for="defaultCentsPerPoint">Cent pro Punkt als Vorgabe</label>
+		<input
+			id="defaultCentsPerPoint"
+			class="form-control"
+			name="defaultCentsPerPoint"
+			type="text"
+			inputmode="decimal"
+			placeholder="Ohne Geld"
+			value={data.defaultCentsPerPoint?.toLocaleString('de-DE', { useGrouping: false }) ?? ''}
+		/>
+		<p class="form-hint">Leer lassen, um neue Spiele ohne Geld vorzubelegen.</p>
+		<button class="btn btn-primary">Speichern</button>
 	</form>
-</div>
+</section>
+
+<section class="card">
+	<h2 class="card-title">Datensicherung</h2>
+	<p class="muted">Enthält alle Spieler, Spiele und Zahlungen in einer Datei.</p>
+	<a class="btn btn-secondary" href={resolve('/settings/backup')} download data-sveltekit-reload>
+		Backup herunterladen
+	</a>
+</section>
+
+<section class="card">
+	<h2 class="card-title">Daten importieren</h2>
+	<p class="muted">
+		Fügt Spiele aus einem Backup oder einer <code>romme.db</code> der alten Version hinzu. Vorhandene
+		Spiele bleiben unverändert, doppelte werden übersprungen.
+	</p>
+	<form method="POST" action="?/import" enctype="multipart/form-data" use:enhance>
+		<input
+			class="form-control"
+			type="file"
+			name="file"
+			accept=".db,.sqlite,.sqlite3"
+			aria-label="Backup-Datei"
+			required
+		/>
+		<button class="btn btn-secondary">Importieren</button>
+	</form>
+</section>

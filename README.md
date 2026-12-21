@@ -9,20 +9,16 @@ gesperrtem Bildschirm).
 
 ## Funktionen
 
-- Spielerverwaltung (anlegen, umbenennen, entfernen)
-- Neues Spiel mit 2–6 Spielern starten; die Auswahlreihenfolge legt fest, wer
-  zuerst gibt und in welcher Reihenfolge das Geben rotiert
-- Rundenweise Punkteeingabe mit laufender Summe pro Spieler, inkl.
-  nachträglicher Korrektur einzelner Runden
-- Geber-Spalte direkt in der Punktetabelle, inkl. Markierung nach jedem
-  vollen Geber-Durchlauf und Vorschau auf die nächste Runde
-- Punkteverlauf-Chart während des Spiels, Achtel-Verlauf-Chart pro Spieler
-  in der Statistik
-- Eigene Ergebnis-Seite nach Spielende mit Rangliste und Spielstatistiken
-- Optionales Geld-Tracking (Cent pro Punkt, pro Spiel ein-/ausschaltbar) mit
-  Zahlungsstatus pro Spieler und einer Gesamtübersicht über alle Spiele
-- Verlauf aller beendeten Spiele mit Lösch-Funktion
-- Rangliste & Statistiken: Siege, Ø Punkte, Ø Platzierung
+- Neues Spiel mit 2–6 Spielern; die Auswahlreihenfolge legt fest, wer wann gibt
+- Schnelle Rundeneingabe mit 0-Taste und Vorschau auf den neuen Stand
+- Runden korrigieren, letzte Runde löschen, Spiel verwerfen oder nach dem Ende
+  fortsetzen, Revanche mit denselben Spielern
+- Mehrere Handys gleichzeitig: Der Stand aktualisiert sich von selbst, eine
+  Runde kann nicht doppelt eingetragen werden
+- Punkteverlauf, Ergebnis-Seite, Verlauf und Statistik; bei Gleichstand teilen
+  sich die Spieler den Platz (und den Sieg)
+- Kasse: optional Cent pro Punkt, mit Zahlungsstatus je Spiel und Spieler
+- Backup herunterladen und Daten importieren (Einstellungen)
 
 ## Tech-Stack
 
@@ -44,6 +40,8 @@ Die App ist danach unter `http://localhost:5173` erreichbar. Beim ersten
 Start wird automatisch eine SQLite-Datenbank unter `data/local.db` angelegt
 (Migrationen laufen automatisch beim Serverstart).
 
+Tests: `npm test`, Typprüfung: `npm run check`, Stil: `npm run lint`.
+
 Schema ändern: `src/lib/server/db/schema.ts` anpassen, dann
 `npm run db:generate`, um eine neue Migration unter `drizzle/` zu erzeugen.
 
@@ -53,38 +51,41 @@ Schema ändern: `src/lib/server/db/schema.ts` anpassen, dann
 docker compose up -d --build
 ```
 
-**Wichtig:** In `docker-compose.yml` muss die Umgebungsvariable `ORIGIN`
-exakt der URL entsprechen, über die du die App später aufrufst (Protokoll +
-IP/Domain + Port). Ohne korrekten Wert schlagen alle Formulare (Spieler
-anlegen, Runde eintragen, …) mit einem 403-Fehler fehl — das ist eine
-CSRF-Schutzmaßnahme von SvelteKit. Beispiel: läuft die App unter
-`http://192.168.178.15:1235`, muss auch `ORIGIN=http://192.168.178.15:1235`
-gesetzt sein.
+Die App läuft dann auf Port 1235. Die SQLite-Datenbank liegt im Host-Ordner
+`./data` und übersteht Neustarts und Updates.
 
-Die SQLite-Datenbank wird im Host-Ordner `./data` gespeichert, sodass sie
-Container-Neustarts und -Updates übersteht.
+Formulare werden nur von der Adresse angenommen, über die die App aufgerufen
+wird. Eine `ORIGIN`-Variable ist nur noch nötig, wenn ein Reverse-Proxy den
+`Host`-Header verändert; dann muss sie der öffentlichen URL entsprechen.
 
-## Einrichtung auf Unraid
+## Unraid: installieren und aktualisieren
 
-1. Projektordner auf den Unraid-Server kopieren, z. B. nach
-   `/mnt/user/appdata/romme-calculator-src` (per SMB-Share oder `git clone`).
-2. In `docker-compose.yml` den Port und die `ORIGIN`-Variable an deine
-   tatsächliche Zugriffs-URL anpassen.
-3. Per SSH auf dem Unraid-Server in den Projektordner wechseln und
-   ```bash
-   docker compose up -d --build
-   ```
-   ausführen. Falls `docker compose` nicht verfügbar ist, kann über die
-   Community-Apps das Plugin **Compose Manager** installiert werden.
-4. Die App ist danach unter deiner konfigurierten URL erreichbar. Auf dem
-   Smartphone im selben Netzwerk aufrufen und über "Zum Startbildschirm
-   hinzufügen" als App-Icon installieren.
+Im Unraid-Terminal (als root) ausführen, der Pfad zum Projektordner ist
+anzupassen:
+
+```bash
+bash /mnt/user/appdata/romme-calculator-src/scripts/unraid-deploy.sh
+```
+
+Das Skript baut zuerst das neue Image, während die bisherige App weiterläuft.
+Dann übernimmt es den Datenordner des vorhandenen Containers
+`romme-calculator`, sichert ihn daneben als `…-backup-<Zeitstempel>` und
+startet die neue Version. Antwortet sie nicht, wird der alte Stand samt Daten
+wiederhergestellt. Den alten Container behält es gestoppt als
+`romme-calculator-old-<Zeitstempel>`.
+
+## Umstieg von der Blazor-Version
+
+Die frühere .NET-Version nutzte dieselbe Datei `/data/romme.db`. Sie wird beim
+ersten Start automatisch umgewandelt, das Original bleibt als
+`romme.blazor-backup.db` daneben liegen. Alternativ lässt sich eine alte
+`romme.db` unter „Einstellungen → Daten importieren“ hinzufügen.
 
 ## Daten & Backup
 
-Alle Daten liegen ausschließlich lokal in der Datei `romme.db` im
-gemounteten `/data`-Ordner. Ein Backup besteht aus dem Kopieren dieses
-Ordners (App vorher kurz stoppen, damit keine Schreibvorgänge laufen).
+Alle Daten liegen in `romme.db` im gemounteten `/data`-Ordner. Am einfachsten
+sicherst du sie über „Einstellungen → Backup herunterladen“, das geht auch im
+laufenden Betrieb. Beim Kopieren des Ordners die App vorher stoppen.
 
 ## Projektstruktur
 
@@ -97,5 +98,7 @@ src/
                        games/[id]/results, history, statistics, payments,
                        settings)
   service-worker.ts    PWA-Caching für schnellen Wiedereinstieg
+tests/                 Tests für Punktelogik und Datenübernahme
+scripts/               Unraid-Deployment, lokaler Produktionstest
 drizzle/               SQL-Migrationen
 ```

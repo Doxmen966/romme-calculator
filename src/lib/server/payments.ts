@@ -1,6 +1,8 @@
 import { db } from './db';
-import { games } from './db/schema';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { gameParticipants } from './db/schema';
+import { inArray } from 'drizzle-orm';
+import { getFinishedGames, type GameWithRelations } from './games';
+import { getStandings } from '#lib/scoring.js';
 
 export interface PaymentEntry {
 	gameId: string;
@@ -18,72 +20,58 @@ export interface PlayerPaymentSummary {
 	playerId: string;
 	playerName: string;
 	totalAmountCents: number;
-	paidAmountCents: number;
 	outstandingAmountCents: number;
 }
 
-export async function getPaymentEntries(): Promise<PaymentEntry[]> {
-	const finishedGamesWithMoney = await db.query.games.findMany({
-		where: and(eq(games.status, 'finished'), isNotNull(games.centsPerPoint)),
-		with: {
-			participants: { with: { player: true } },
-			rounds: { with: { scores: true } }
-		}
+/** Beträge eines Spiels in Reihenfolge der Platzierung; leer, wenn ohne Geld gespielt wurde. */
+export function getGamePayments(game: GameWithRelations): PaymentEntry[] {
+	const { centsPerPoint } = game;
+	if (centsPerPoint === null) return [];
+
+	return getStandings(game).map(({ participantId, total }) => {
+		const participant = game.participants.find((p) => p.id === participantId)!;
+		return {
+			gameId: game.id,
+			gameDate: game.finishedAt ?? game.startedAt,
+			participantId,
+			playerId: participant.playerId,
+			playerName: participant.player.name,
+			points: total,
+			centsPerPoint,
+			amountCents: Math.round(total * centsPerPoint),
+			isPaid: participant.isPaid
+		};
 	});
-
-	const entries: PaymentEntry[] = [];
-
-	for (const game of finishedGamesWithMoney) {
-		const centsPerPoint = game.centsPerPoint!;
-		const totals: Record<string, number> = {};
-		for (const p of game.participants) totals[p.id] = 0;
-		for (const round of game.rounds) {
-			for (const score of round.scores) {
-				totals[score.gameParticipantId] = (totals[score.gameParticipantId] ?? 0) + score.points;
-			}
-		}
-
-		for (const participant of game.participants) {
-			const points = totals[participant.id] ?? 0;
-			entries.push({
-				gameId: game.id,
-				gameDate: game.finishedAt ?? game.startedAt,
-				participantId: participant.id,
-				playerId: participant.playerId,
-				playerName: participant.player.name,
-				points,
-				centsPerPoint,
-				amountCents: Math.round(points * centsPerPoint),
-				isPaid: participant.isPaid
-			});
-		}
-	}
-
-	return entries.sort((a, b) => b.gameDate.getTime() - a.gameDate.getTime());
 }
 
-export async function getPlayerPaymentSummaries(): Promise<PlayerPaymentSummary[]> {
-	const entries = await getPaymentEntries();
+/** Alle Beträge, neueste Spiele zuerst. */
+export function getPaymentEntries(): PaymentEntry[] {
+	return getFinishedGames().flatMap(getGamePayments);
+}
+
+export function summarizePayments(entries: PaymentEntry[]): PlayerPaymentSummary[] {
 	const byPlayer = new Map<string, PlayerPaymentSummary>();
 
 	for (const entry of entries) {
-		const existing = byPlayer.get(entry.playerId) ?? {
+		const summary = byPlayer.get(entry.playerId) ?? {
 			playerId: entry.playerId,
 			playerName: entry.playerName,
 			totalAmountCents: 0,
-			paidAmountCents: 0,
 			outstandingAmountCents: 0
 		};
-
-		existing.totalAmountCents += entry.amountCents;
-		if (entry.isPaid) {
-			existing.paidAmountCents += entry.amountCents;
-		} else {
-			existing.outstandingAmountCents += entry.amountCents;
-		}
-
-		byPlayer.set(entry.playerId, existing);
+		summary.totalAmountCents += entry.amountCents;
+		if (!entry.isPaid) summary.outstandingAmountCents += entry.amountCents;
+		byPlayer.set(entry.playerId, summary);
 	}
 
 	return [...byPlayer.values()].sort((a, b) => b.outstandingAmountCents - a.outstandingAmountCents);
+}
+
+/** Markiert alle offenen Beträge eines Spielers aus beendeten Spielen als bezahlt. */
+export function settlePlayer(playerId: string) {
+	const ids = getPaymentEntries()
+		.filter((e) => e.playerId === playerId && !e.isPaid)
+		.map((e) => e.participantId);
+	if (ids.length === 0) return;
+	db.update(gameParticipants).set({ isPaid: true }).where(inArray(gameParticipants.id, ids)).run();
 }

@@ -36,6 +36,7 @@
 
 	const lines = $derived(
 		ordered.map((participant, i) => ({
+			id: participant.id,
 			name: participant.player.name,
 			color: PALETTE[i % PALETTE.length],
 			points: rounds.map((r, idx) => ({
@@ -55,12 +56,18 @@
 </script>
 
 <div class="chart-wrap">
-	<svg viewBox="0 0 300 190" class="cumulative-chart" preserveAspectRatio="xMidYMid meet">
+	<svg
+		viewBox="0 0 300 190"
+		class="cumulative-chart"
+		role="img"
+		aria-label="Punkteverlauf aller Spieler"
+		preserveAspectRatio="xMidYMid meet"
+	>
 		<line x1={LEFT} y1={BASELINE} x2={RIGHT} y2={BASELINE} class="chart-axis" />
-		<text x={LEFT - 4} y={TOP + 4} text-anchor="end" class="chart-axis-label">
+		<text x={LEFT - 4} y={TOP + 4} class="chart-axis-label chart-axis-label-y">
 			{maxValue.toFixed(0)}
 		</text>
-		<text x={LEFT - 4} y={BASELINE + 4} text-anchor="end" class="chart-axis-label">
+		<text x={LEFT - 4} y={BASELINE + 4} class="chart-axis-label chart-axis-label-y">
 			{minValue.toFixed(0)}
 		</text>
 
@@ -68,7 +75,7 @@
 			<text x={label.x} y={BASELINE + 14} class="chart-axis-label">{label.text}</text>
 		{/each}
 
-		{#each lines as line (line.name)}
+		{#each lines as line (line.id)}
 			<polyline
 				points={line.points.map((p) => `${p.x},${p.y}`).join(' ')}
 				class="chart-line"
@@ -80,7 +87,7 @@
 		{/each}
 	</svg>
 	<div class="chart-legend">
-		{#each lines as line (line.name)}
+		{#each lines as line (line.id)}
 			<span><span class="legend-swatch" style="background: {line.color};"></span>{line.name}</span>
 		{/each}
 	</div>

@@ -1,86 +1,101 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import type { PageData } from './$types';
+	import CumulativeScoreChart from '#lib/components/charts/CumulativeScoreChart.svelte';
+	import PaidToggle from '#lib/components/PaidToggle.svelte';
+	import Scoreboard from '#lib/components/Scoreboard.svelte';
+	import { confirmFirst } from '#lib/confirm.js';
+	import { formatDateTime, formatDecimal, joinNames } from '#lib/format.js';
+	import { getCumulativeScoresByRound } from '#lib/scoring.js';
+	import type { PageProps } from './$types';
 
-	let { data }: { data: PageData } = $props();
+	let { data, form }: PageProps = $props();
 
-	function formatCents(cents: number): string {
-		return (cents / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
-	}
-
-	const winner = $derived(data.ranking[0]);
+	const winners = $derived(data.standings.filter((s) => s.rank === 1).map((s) => s.name));
 </script>
 
-<h1 class="page-title">Ergebnis</h1>
+<svelte:head><title>Ergebnis · Rommé</title></svelte:head>
 
-<div class="alert alert-success">
-	🏆 {winner.player.name} gewinnt mit {data.totals[winner.id]} Punkten!
+<div class="winner">
+	<span class="winner-icon" aria-hidden="true">🏆</span>
+	<h1 class="page-title">
+		{joinNames(winners)}
+		{winners.length > 1 ? 'gewinnen gemeinsam' : 'gewinnt'}
+	</h1>
+	<p class="muted">
+		mit {data.standings[0].total} Punkten · {formatDateTime(
+			data.game.finishedAt ?? data.game.startedAt
+		)}
+	</p>
 </div>
 
-<div class="card">
-	<h2 class="card-title">Rangliste</h2>
-	{#each data.ranking as participant, i (participant.id)}
-		<div class="rank-row">
-			<div class="rank-number">{i + 1}</div>
-			<div class="rank-name">{participant.player.name}</div>
-			<div class="rank-value">{data.totals[participant.id]} Pkt.</div>
-		</div>
-	{/each}
-</div>
-
-<div class="card">
-	<h2 class="card-title">Spiel-Statistik</h2>
-	<div class="stat-grid">
-		<div class="stat-tile">
-			<div class="stat-tile-label">Runden gespielt</div>
-			<div class="stat-tile-value">{data.stats.roundsPlayed}</div>
-		</div>
-		<div class="stat-tile">
-			<div class="stat-tile-label">Höchste Rundenpunktzahl</div>
-			<div class="stat-tile-value">
-				{data.stats.highestSingleRoundScore} ({data.stats.highestSingleRoundPlayerName})
-			</div>
-		</div>
-		<div class="stat-tile">
-			<div class="stat-tile-label">Ø Punkte / Runde</div>
-			<div class="stat-tile-value">{data.stats.averagePointsPerRound.toFixed(1)}</div>
-		</div>
-		<div class="stat-tile">
-			<div class="stat-tile-label">Vorsprung auf Platz 2</div>
-			<div class="stat-tile-value">{data.stats.pointGapToSecond} Pkt.</div>
-		</div>
-	</div>
-</div>
-
-{#if data.money}
-	<div class="card">
-		<h2 class="card-title">Wer zahlt wie viel</h2>
-		{#each data.money as entry (entry.participantId)}
-			<div class="payment-row">
-				<div class="payment-row-info">
-					<div class="list-item-title">{entry.playerName}</div>
-				</div>
-				<div class="payment-amount" class:unpaid={!entry.isPaid} class:paid={entry.isPaid}>
-					{formatCents(entry.amountCents)}
-				</div>
-				<form method="POST" action="?/setPaid" use:enhance>
-					<input type="hidden" name="participantId" value={entry.participantId} />
-					<input type="hidden" name="isPaid" value={(!entry.isPaid).toString()} />
-					<input
-						type="checkbox"
-						class="payment-checkbox"
-						checked={entry.isPaid}
-						onchange={(e) => e.currentTarget.form?.requestSubmit()}
-						aria-label="Bezahlt"
-					/>
-				</form>
-			</div>
-		{/each}
-	</div>
+{#if form?.error}
+	<div class="alert alert-danger" role="alert">{form.error}</div>
 {/if}
 
-<div class="btn-row">
-	<a class="btn btn-secondary" href={resolve('/history')}>Zum Verlauf</a>
-	<a class="btn btn-secondary" href={resolve('/games/new')}>Neues Spiel</a>
+<section class="card">
+	<h2 class="card-title">Rangliste</h2>
+	{#each data.standings as s (s.participantId)}
+		<div class="rank-row">
+			<span class="rank-number">{s.rank}</span>
+			<span class="rank-name">{s.name}</span>
+			<span class="rank-value">{s.total}</span>
+		</div>
+	{/each}
+</section>
+
+{#if data.payments.length > 0}
+	<section class="card">
+		<h2 class="card-title">Wer zahlt wie viel</h2>
+		{#each data.payments as entry (entry.participantId)}
+			<div class="list-item">
+				<strong class="grow">{entry.playerName}</strong>
+				<PaidToggle {entry} />
+			</div>
+		{/each}
+	</section>
+{/if}
+
+<div class="stat-grid">
+	<div class="stat-tile">
+		<div class="stat-tile-label">Runden</div>
+		<div class="stat-tile-value">{data.stats.roundsPlayed}</div>
+	</div>
+	<div class="stat-tile">
+		<div class="stat-tile-label">Vorsprung auf Platz 2</div>
+		<div class="stat-tile-value">{data.stats.lead}</div>
+	</div>
+	<div class="stat-tile">
+		<div class="stat-tile-label">Ø Punkte pro Runde</div>
+		<div class="stat-tile-value">{formatDecimal(data.stats.averagePoints)}</div>
+	</div>
+	<div class="stat-tile">
+		<div class="stat-tile-label">Teuerste Runde</div>
+		<div class="stat-tile-value">{data.stats.highestScore}</div>
+		<div class="muted">{joinNames(data.stats.highestScoreNames)}</div>
+	</div>
 </div>
+
+{#if data.game.rounds.length >= 2}
+	<section class="card">
+		<h2 class="card-title">Punkteverlauf</h2>
+		<CumulativeScoreChart
+			participants={data.game.participants}
+			data={getCumulativeScoresByRound(data.game)}
+		/>
+	</section>
+{/if}
+
+<section class="card">
+	<h2 class="card-title">Alle Runden</h2>
+	<Scoreboard game={data.game} />
+</section>
+
+<a class="btn btn-primary" href="{resolve('/games/new')}?revanche={data.game.id}">Revanche</a>
+<form
+	method="POST"
+	action="?/reopen"
+	use:enhance={confirmFirst('Dieses Spiel wieder öffnen und weitere Runden eintragen?')}
+>
+	<button class="btn btn-text">Spiel fortsetzen</button>
+</form>
