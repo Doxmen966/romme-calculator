@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import Database from 'better-sqlite3';
 import { importInto } from '../src/lib/server/db/import.ts';
-import { upgradeBlazorDatabase } from '../src/lib/server/db/upgrade.ts';
+import { backupBeforeMigration, upgradeBlazorDatabase } from '../src/lib/server/db/upgrade.ts';
 import { createBlazorDatabase, createSchema } from './helpers.ts';
 
 let dir: string;
@@ -143,4 +151,26 @@ test('wiederholter Import verdoppelt nichts und führt gleichnamige Spieler zusa
 
 test('lehnt fremde Datenbanken ab', () => {
 	assert.throws(() => importInto(emptyDatabase(), new Database(':memory:')), /keine Romme/);
+});
+
+test('sichert die Datenbank nur vor einer anstehenden Schema-Änderung', () => {
+	const db = new Database(path);
+	assert.equal(backupBeforeMigration(db, path, 'drizzle'), null, 'neue Datenbank');
+	createSchema(db);
+	db.exec("INSERT INTO players (id, name, created_at) VALUES ('x', 'Anna', 0)");
+	assert.equal(backupBeforeMigration(db, path, 'drizzle'), null, 'Schema ist aktuell');
+
+	const folder = join(dir, 'drizzle');
+	mkdirSync(join(folder, 'meta'), { recursive: true });
+	writeFileSync(
+		join(folder, 'meta', '_journal.json'),
+		JSON.stringify({ entries: [{ when: Date.UTC(2100, 0), tag: '0001_neu' }] })
+	);
+	const backupPath = backupBeforeMigration(db, path, folder);
+	assert.ok(backupPath);
+	const backup = new Database(backupPath);
+	assert.equal(backup.prepare('SELECT name FROM players').pluck().get(), 'Anna');
+	backup.close();
+	assert.equal(backupBeforeMigration(db, path, folder), null, 'vorhandene Sicherung bleibt');
+	db.close();
 });

@@ -4,7 +4,7 @@ import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import * as schema from './schema';
-import { upgradeBlazorDatabase } from './upgrade';
+import { backupBeforeMigration, upgradeBlazorDatabase } from './upgrade';
 import { DATABASE_URL } from '$app/env/private';
 
 if (!DATABASE_URL) throw new Error('DATABASE_URL is not set');
@@ -29,5 +29,7 @@ client.pragma('foreign_keys = ON');
 
 export const db = drizzle(client, { schema });
 
-// Migrationen laufen automatisch beim Start.
+// Migrationen laufen automatisch beim Start, vorher wird die Datenbank gesichert.
+const backupPath = backupBeforeMigration(client, dbPath, migrationsFolder);
+if (backupPath) console.log(`Datenbank vor dem Update gesichert unter ${backupPath}`);
 migrate(db, { migrationsFolder });
