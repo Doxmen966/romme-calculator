@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { copyFileSync, existsSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { detectFormat, importInto, type ImportResult } from './import.ts';
 
@@ -50,6 +50,40 @@ export function upgradeBlazorDatabase(
 	renameSync(tempPath, dbPath);
 
 	return { ...result, backupPath };
+}
+
+/**
+ * Sichert eine vorhandene Datenbank, bevor eine neue App-Version ihr Schema ändert. Ohne anstehende
+ * Änderung passiert nichts. Liefert den Pfad der Sicherung, falls eine angelegt wurde.
+ */
+export function backupBeforeMigration(
+	client: Database.Database,
+	dbPath: string,
+	migrationsFolder: string
+): string | null {
+	const journal = JSON.parse(
+		readFileSync(join(migrationsFolder, 'meta', '_journal.json'), 'utf8')
+	) as { entries: { when: number; tag: string }[] };
+	const newest = journal.entries.at(-1);
+
+	const isNew = !client
+		.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'")
+		.get();
+	if (!newest || isNew) return null;
+
+	const applied = client.prepare('SELECT max(created_at) FROM __drizzle_migrations').pluck().get();
+	if (applied === null || Number(applied) >= newest.when) return null;
+
+	// Existiert die Sicherung schon, ist ein früherer Versuch gescheitert: Sie bleibt der letzte
+	// Stand vor der Änderung.
+	const backupPath = join(dirname(dbPath), `romme.backup-vor-${newest.tag}.db`);
+	if (existsSync(backupPath)) return null;
+
+	const tempPath = `${backupPath}.tmp`;
+	rmSync(tempPath, { force: true });
+	client.prepare('VACUUM INTO ?').run(tempPath);
+	renameSync(tempPath, backupPath);
+	return backupPath;
 }
 
 function assertSameCounts(source: Database.Database, target: Database.Database) {

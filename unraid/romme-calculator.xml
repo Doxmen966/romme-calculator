@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>romme-calculator</Name>
+  <Repository>ghcr.io/doxmen966/romme-calculator:latest</Repository>
+  <Registry>https://github.com/Doxmen966/romme-calculator/pkgs/container/romme-calculator</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Doxmen966/romme-calculator</Support>
+  <Project>https://github.com/Doxmen966/romme-calculator</Project>
+  <Overview>Punkte-Rechner für Rommé-Abende, bedient über den Browser am Handy.</Overview>
+  <Category>GameServers: Other:</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/Doxmen966/romme-calculator/main/static/icons/icon-512.png</Icon>
+  <ExtraParams>--restart=unless-stopped</ExtraParams>
+  <Config Name="Port" Target="8080" Default="1235" Mode="tcp" Description="Port, über den die App erreichbar ist" Type="Port" Display="always" Required="true" Mask="false">1235</Config>
+  <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/romme-calculator/data" Mode="rw" Description="Ordner mit der Datenbank romme.db" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/romme-calculator/data</Config>
+</Container>
