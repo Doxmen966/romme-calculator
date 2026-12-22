@@ -10,7 +10,7 @@ gesperrtem Bildschirm).
 ## Funktionen
 
 - Neues Spiel mit 2–6 Spielern; die Auswahlreihenfolge legt fest, wer wann gibt
-- Schnelle Rundeneingabe mit 0-Taste und Vorschau auf den neuen Stand
+- Schnelle Rundeneingabe mit Vorschau auf den neuen Stand
 - Runden korrigieren, letzte Runde löschen, Spiel verwerfen oder nach dem Ende
   fortsetzen, Revanche mit denselben Spielern
 - Mehrere Handys gleichzeitig: Der Stand aktualisiert sich von selbst, eine

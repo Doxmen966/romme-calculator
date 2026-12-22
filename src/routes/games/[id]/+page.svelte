@@ -74,15 +74,6 @@
 						{/if}
 					</span>
 				</label>
-				<button
-					type="button"
-					class="zero-btn"
-					class:selected={added === 0}
-					aria-label="{p.player.name}: 0 Punkte"
-					onclick={() => (points[p.id] = 0)}
-				>
-					0
-				</button>
 				<input
 					id="points_{p.id}"
 					name="points_{p.id}"
