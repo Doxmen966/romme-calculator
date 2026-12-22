@@ -1,27 +1,21 @@
-import { fail } from '@sveltejs/kit';
-import { getPaymentEntries, getPlayerPaymentSummaries } from '#lib/server/payments.js';
+import { getPaymentEntries, settlePlayer, summarizePayments } from '#lib/server/payments.js';
 import { setParticipantPaid } from '#lib/server/games.js';
 import { formString } from '#lib/server/form.js';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async () => {
-	const [summaries, entries] = await Promise.all([
-		getPlayerPaymentSummaries(),
-		getPaymentEntries()
-	]);
-	return { summaries, entries };
+export const load: PageServerLoad = () => {
+	const entries = getPaymentEntries();
+	return { entries, summaries: summarizePayments(entries) };
 };
 
 export const actions: Actions = {
 	setPaid: async ({ request }) => {
 		const data = await request.formData();
-		const participantId = formString(data.get('participantId'));
-		const isPaid = data.get('isPaid') === 'true';
+		setParticipantPaid(formString(data.get('participantId')), data.get('isPaid') === 'true');
+	},
 
-		try {
-			await setParticipantPaid(participantId, isPaid);
-		} catch (err) {
-			return fail(400, { error: (err as Error).message });
-		}
+	settle: async ({ request }) => {
+		const data = await request.formData();
+		settlePlayer(formString(data.get('playerId')));
 	}
 };

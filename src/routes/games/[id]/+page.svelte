@@ -1,189 +1,138 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { refreshAll } from '$app/navigation';
 	import CumulativeScoreChart from '#lib/components/charts/CumulativeScoreChart.svelte';
-	import type { ActionData, PageData } from './$types';
+	import Icon from '#lib/components/Icon.svelte';
+	import Scoreboard from '#lib/components/Scoreboard.svelte';
+	import { confirmFirst } from '#lib/confirm.js';
+	import { getCumulativeScoresByRound } from '#lib/scoring.js';
+	import type { PageProps } from './$types';
 
-	let { data, form }: { data: PageData; form: ActionData } = $props();
+	let { data, form }: PageProps = $props();
 
-	const ordered = $derived([...data.game.participants].sort((a, b) => a.turnOrder - b.turnOrder));
-	const roundsOrdered = $derived(
-		[...data.game.rounds].sort((a, b) => a.roundNumber - b.roundNumber)
-	);
-	const nextRoundNumber = $derived(data.game.rounds.length + 1);
+	const REFRESH_MS = 10_000;
 
-	function dealerName(roundNumber: number): string {
-		const dealerId = data.dealerByRound[roundNumber];
-		return ordered.find((p) => p.id === dealerId)?.player.name ?? '?';
-	}
+	let points: Record<string, number | null | undefined> = $state({});
+	let editing = $state(false);
+	let saving = $state(false);
 
-	let editingRoundId: string | null = $state(null);
-	let editingValues: Record<string, string> = $state({});
+	const lastRound = $derived(data.game.rounds.at(-1));
+	const standingOf = $derived(new Map(data.standings.map((s) => [s.participantId, s])));
+	const hasInput = $derived(Object.values(points).some((p) => typeof p === 'number'));
 
-	function startEdit(round: (typeof roundsOrdered)[number]) {
-		editingRoundId = round.id;
-		const values: Record<string, string> = {};
-		for (const p of ordered) {
-			const score = round.scores.find((s) => s.gameParticipantId === p.id);
-			values[p.id] = String(score?.points ?? 0);
-		}
-		editingValues = values;
-	}
-
-	function cancelEdit() {
-		editingRoundId = null;
-	}
+	// Mitspieler können auf ihrem eigenen Handy zusehen: Stand regelmäßig und beim Zurückkehren
+	// zur App aktualisieren, aber nicht mitten in einer Korrektur.
+	$effect(() => {
+		const refresh = () => {
+			if (document.visibilityState === 'visible' && !editing && !saving) void refreshAll();
+		};
+		const timer = setInterval(refresh, REFRESH_MS);
+		document.addEventListener('visibilitychange', refresh);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', refresh);
+		};
+	});
 </script>
 
-<h1 class="page-title">
-	Spiel vom {new Date(data.game.startedAt).toLocaleString('de-DE', {
-		day: '2-digit',
-		month: '2-digit',
-		year: 'numeric',
-		hour: '2-digit',
-		minute: '2-digit'
-	})}
-</h1>
+<svelte:head><title>Runde {data.nextRoundNumber} · Rommé</title></svelte:head>
 
 {#if form?.error}
-	<div class="alert alert-danger">{form.error}</div>
+	<div class="alert alert-danger" role="alert">{form.error}</div>
 {/if}
 
-<div class="card">
-	<h2 class="card-title">Punktestand</h2>
-	<div class="table-wrap">
-		<table class="scoreboard">
-			<thead>
-				<tr>
-					<th>Runde</th>
-					<th>Geber</th>
-					{#each ordered as p (p.id)}
-						<th>{p.player.name}</th>
-					{/each}
-				</tr>
-			</thead>
-			<tbody>
-				{#each roundsOrdered as round (round.id)}
-					{@const isCycleEnd = round.roundNumber % data.cycleLength === 0}
-					{#if editingRoundId === round.id}
-						<tr>
-							<td>{round.roundNumber}</td>
-							<td class="dealer-cell">{dealerName(round.roundNumber)}</td>
-							{#each ordered as p (p.id)}
-								<td>
-									<input
-										type="number"
-										inputmode="numeric"
-										class="form-control score-input edit-cell-input"
-										bind:value={editingValues[p.id]}
-										onfocus={(e) => e.currentTarget.select()}
-									/>
-								</td>
-							{/each}
-						</tr>
-						<tr>
-							<td colspan={ordered.length + 2} style="text-align: right;">
-								<form
-									method="POST"
-									action="?/updateRound"
-									use:enhance={() => {
-										return async ({ update }) => {
-											editingRoundId = null;
-											await update();
-										};
-									}}
-									style="display: inline-flex; gap: 8px;"
-								>
-									<input type="hidden" name="roundId" value={round.id} />
-									{#each ordered as p (p.id)}
-										<input type="hidden" name="points_{p.id}" value={editingValues[p.id]} />
-									{/each}
-									<button type="submit" class="btn btn-primary btn-sm">Speichern</button>
-									<button type="button" class="btn btn-secondary btn-sm" onclick={cancelEdit}>
-										Abbrechen
-									</button>
-								</form>
-							</td>
-						</tr>
-					{:else}
-						<tr class:cycle-end={isCycleEnd}>
-							<td>{round.roundNumber}</td>
-							<td class="dealer-cell">{dealerName(round.roundNumber)}</td>
-							{#each ordered as p (p.id)}
-								{@const score = round.scores.find((s) => s.gameParticipantId === p.id)}
-								<td>{score?.points ?? 0}</td>
-							{/each}
-							<td class="scoreboard-actions">
-								<button
-									class="btn btn-secondary btn-sm"
-									title="Runde bearbeiten"
-									onclick={() => startEdit(round)}
-								>
-									✏️
-								</button>
-							</td>
-						</tr>
-					{/if}
-				{/each}
-
-				<tr class="next-round">
-					<td>{nextRoundNumber}</td>
-					<td class="dealer-cell">{dealerName(nextRoundNumber)}</td>
-					{#each ordered as p (p.id)}
-						<td>–</td>
-					{/each}
-				</tr>
-			</tbody>
-			<tfoot>
-				<tr>
-					<td>Gesamt</td>
-					<td></td>
-					{#each ordered as p (p.id)}
-						<td>{data.totals[p.id]}</td>
-					{/each}
-				</tr>
-			</tfoot>
-		</table>
+<section class="card">
+	<div class="card-head">
+		<h1 class="page-title">Runde {data.nextRoundNumber}</h1>
+		<span class="badge">{data.nextDealer.player.name} gibt</span>
 	</div>
-</div>
 
-{#if data.game.rounds.length >= 2}
-	<div class="card">
-		<h2 class="card-title">Punkteverlauf</h2>
-		<CumulativeScoreChart participants={ordered} data={data.cumulative} />
-	</div>
-{/if}
-
-<div class="card">
-	<h2 class="card-title">Runde {nextRoundNumber} eintragen</h2>
 	<form
 		method="POST"
 		action="?/addRound"
 		use:enhance={() => {
-			return async ({ update }) => {
-				await update({ reset: true });
+			saving = true;
+			return async ({ result, update }) => {
+				await update({ reset: false });
+				saving = false;
+				if (result.type === 'success') points = {};
 			};
 		}}
 	>
-		{#each ordered as p (p.id)}
-			<div class="form-group">
-				<label class="form-label" for="points_{p.id}">{p.player.name}</label>
+		<input type="hidden" name="roundNumber" value={data.nextRoundNumber} />
+		{#each data.game.participants as p (p.id)}
+			{@const standing = standingOf.get(p.id)!}
+			{@const added = points[p.id]}
+			<div class="entry-row">
+				<label for="points_{p.id}" class="grow">
+					<strong>{p.player.name}</strong>
+					<span class="muted block">
+						{#if added}
+							{standing.total} → <b>{standing.total + added}</b>
+						{:else}
+							{standing.total} Punkte{standing.rank === 1 && lastRound ? ' · führt' : ''}
+						{/if}
+					</span>
+				</label>
 				<input
 					id="points_{p.id}"
 					name="points_{p.id}"
 					type="number"
 					inputmode="numeric"
+					step="1"
 					class="form-control score-input"
-					placeholder="0"
+					placeholder="–"
+					autocomplete="off"
+					bind:value={points[p.id]}
 					onfocus={(e) => e.currentTarget.select()}
 				/>
 			</div>
 		{/each}
-		<button type="submit" class="btn btn-primary">Runde speichern</button>
+		<button class="btn btn-primary" disabled={!hasInput || saving}>Runde speichern</button>
+		<p class="form-hint">Leere Felder zählen als 0 Punkte.</p>
 	</form>
-</div>
+</section>
 
-<form method="POST" action="?/finish" use:enhance>
-	<button type="submit" class="btn btn-secondary" disabled={data.game.rounds.length === 0}>
-		Spiel beenden
-	</button>
+{#if lastRound}
+	<section class="card">
+		<h2 class="card-title">Punktestand</h2>
+		<Scoreboard game={data.game} bind:editing />
+		<form
+			method="POST"
+			action="?/deleteLastRound"
+			use:enhance={confirmFirst(`Runde ${lastRound.roundNumber} löschen?`)}
+		>
+			<input type="hidden" name="roundId" value={lastRound.id} />
+			<button class="btn btn-text btn-sm">
+				<Icon name="undo" size={16} /> Letzte Runde löschen
+			</button>
+		</form>
+	</section>
+{/if}
+
+{#if data.game.rounds.length >= 2}
+	<section class="card">
+		<h2 class="card-title">Punkteverlauf</h2>
+		<CumulativeScoreChart
+			participants={data.game.participants}
+			data={getCumulativeScoresByRound(data.game)}
+		/>
+	</section>
+{/if}
+
+{#if lastRound}
+	<form
+		method="POST"
+		action="?/finish"
+		use:enhance={confirmFirst('Spiel beenden und Ergebnis anzeigen?')}
+	>
+		<button class="btn btn-secondary">Spiel beenden</button>
+	</form>
+{/if}
+<form
+	method="POST"
+	action="?/discard"
+	use:enhance={confirmFirst('Dieses Spiel mit allen Runden löschen? Das geht nicht rückgängig.')}
+>
+	<button class="btn btn-danger">Spiel verwerfen</button>
 </form>

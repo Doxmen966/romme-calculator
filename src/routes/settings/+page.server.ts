@@ -1,27 +1,35 @@
 import { fail } from '@sveltejs/kit';
+import { importBackup } from '#lib/server/backup.js';
 import { getDefaultCentsPerPoint, setDefaultCentsPerPoint } from '#lib/server/settings.js';
-import { formString } from '#lib/server/form.js';
+import { attempt, parseCents } from '#lib/server/form.js';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async () => {
-	return { defaultCentsPerPoint: await getDefaultCentsPerPoint() };
-};
+export const load: PageServerLoad = () => ({ defaultCentsPerPoint: getDefaultCentsPerPoint() });
 
 export const actions: Actions = {
 	save: async ({ request }) => {
 		const data = await request.formData();
-		const raw = formString(data.get('defaultCentsPerPoint')).trim().replace(',', '.');
+		const failure = attempt(() =>
+			setDefaultCentsPerPoint(parseCents(data.get('defaultCentsPerPoint')))
+		);
+		return failure ?? { message: 'Gespeichert.' };
+	},
 
-		if (raw === '') {
-			await setDefaultCentsPerPoint(null);
-			return;
+	import: async ({ request }) => {
+		const file = (await request.formData()).get('file');
+		if (!(file instanceof File) || file.size === 0) {
+			return fail(400, { error: 'Bitte eine Datei auswählen.' });
 		}
-
-		const value = Number(raw);
-		if (!Number.isFinite(value) || value < 0) {
-			return fail(400, { error: 'Bitte einen gültigen, nicht-negativen Betrag eingeben.' });
+		try {
+			const result = await importBackup(new Uint8Array(await file.arrayBuffer()));
+			const skipped = result.skippedGames
+				? ` ${result.skippedGames} Spiele waren schon vorhanden.`
+				: '';
+			return {
+				message: `${result.games} Spiele und ${result.players} neue Spieler importiert.${skipped}`
+			};
+		} catch (err) {
+			return fail(400, { error: (err as Error).message });
 		}
-
-		await setDefaultCentsPerPoint(value);
 	}
 };

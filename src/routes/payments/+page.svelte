@@ -1,79 +1,66 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import type { PageData } from './$types';
+	import PaidToggle from '#lib/components/PaidToggle.svelte';
+	import { confirmFirst } from '#lib/confirm.js';
+	import { formatCents, formatDate } from '#lib/format.js';
+	import type { PageProps } from './$types';
 
-	let { data }: { data: PageData } = $props();
-
-	function formatCents(cents: number): string {
-		return (cents / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
-	}
+	let { data }: PageProps = $props();
 </script>
 
-<h1 class="page-title">Zahlungen</h1>
+<svelte:head><title>Kasse · Rommé</title></svelte:head>
+
+<h1 class="page-title">Kasse</h1>
 
 {#if data.entries.length === 0}
 	<div class="empty-state">
-		Noch keine Spiele mit Geld-Tracking. Beim Start eines neuen Spiels kannst du einen Cent-Betrag
-		pro Punkt angeben, einen Standardwert kannst du unter <a href={resolve('/settings')}>
-			Einstellungen
-		</a>
-		festlegen.
+		Noch keine Spiele mit Geld. Den Betrag pro Punkt gibst du beim Start eines Spiels an, einen
+		Standardwert in den <a href={resolve('/settings')}>Einstellungen</a>.
 	</div>
 {:else}
-	<div class="card">
-		<h2 class="card-title">Übersicht pro Spieler</h2>
-		{#each data.summaries as summary (summary.playerId)}
-			<div class="payment-row">
-				<div class="payment-row-info">
-					<div class="list-item-title">{summary.playerName}</div>
-					<div class="muted">Gesamt: {formatCents(summary.totalAmountCents)}</div>
-				</div>
-				<div
-					class="payment-amount"
-					class:unpaid={summary.outstandingAmountCents > 0}
-					class:paid={summary.outstandingAmountCents === 0}
-				>
-					{summary.outstandingAmountCents > 0
-						? `${formatCents(summary.outstandingAmountCents)} offen`
-						: 'beglichen'}
-				</div>
+	<section class="card">
+		<h2 class="card-title">Offene Beträge</h2>
+		{#each data.summaries as s (s.playerId)}
+			<div class="list-item">
+				<span class="grow">
+					<strong>{s.playerName}</strong>
+					<span class="muted block">
+						{s.outstandingAmountCents > 0
+							? `${formatCents(s.outstandingAmountCents)} offen`
+							: 'alles bezahlt'} · {formatCents(s.totalAmountCents)} gesamt
+					</span>
+				</span>
+				{#if s.outstandingAmountCents > 0}
+					<form
+						method="POST"
+						action="?/settle"
+						use:enhance={confirmFirst(
+							`Alle offenen Beträge von ${s.playerName} (${formatCents(s.outstandingAmountCents)}) als bezahlt markieren?`
+						)}
+					>
+						<input type="hidden" name="playerId" value={s.playerId} />
+						<button class="btn btn-secondary btn-sm">Alles bezahlt</button>
+					</form>
+				{/if}
 			</div>
 		{/each}
-	</div>
+	</section>
 
-	<div class="card">
-		<h2 class="card-title">Alle Zahlungen</h2>
+	<section class="card">
+		<h2 class="card-title">Alle Spiele</h2>
 		{#each data.entries as entry (entry.participantId)}
-			<div class="payment-row">
-				<div class="payment-row-info">
-					<div class="list-item-title">
-						<a href={resolve('/games/[id]/results', { id: entry.gameId })}>{entry.playerName}</a>
-					</div>
-					<div class="muted">
-						{new Date(entry.gameDate).toLocaleDateString('de-DE', {
-							day: '2-digit',
-							month: '2-digit',
-							year: 'numeric'
-						})}
-						&middot; {entry.points} Pkt. &times; {entry.centsPerPoint}ct
-					</div>
-				</div>
-				<div class="payment-amount" class:unpaid={!entry.isPaid} class:paid={entry.isPaid}>
-					{formatCents(entry.amountCents)}
-				</div>
-				<form method="POST" action="?/setPaid" use:enhance>
-					<input type="hidden" name="participantId" value={entry.participantId} />
-					<input type="hidden" name="isPaid" value={(!entry.isPaid).toString()} />
-					<input
-						type="checkbox"
-						class="payment-checkbox"
-						checked={entry.isPaid}
-						onchange={(e) => e.currentTarget.form?.requestSubmit()}
-						aria-label="Bezahlt"
-					/>
-				</form>
+			<div class="list-item">
+				<a class="grow" href={resolve('/games/[id]/results', { id: entry.gameId })}>
+					<strong>{entry.playerName}</strong>
+					<span class="muted block">
+						{formatDate(entry.gameDate)} · {entry.points} × {entry.centsPerPoint.toLocaleString(
+							'de-DE'
+						)} ct
+					</span>
+				</a>
+				<PaidToggle {entry} />
 			</div>
 		{/each}
-	</div>
+	</section>
 {/if}

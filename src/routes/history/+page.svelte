@@ -1,54 +1,46 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import type { PageData } from './$types';
+	import Icon from '#lib/components/Icon.svelte';
+	import { confirmFirst } from '#lib/confirm.js';
+	import { formatDateTime, joinNames } from '#lib/format.js';
+	import type { PageProps } from './$types';
 
-	let { data }: { data: PageData } = $props();
-
-	function confirmDelete(event: SubmitEvent) {
-		if (
-			!confirm(
-				'Dieses Spiel und alle zugehörigen Runden unwiderruflich löschen? Es fließt danach auch nicht mehr in die Statistik ein.'
-			)
-		) {
-			event.preventDefault();
-		}
-	}
+	let { data }: PageProps = $props();
 </script>
+
+<svelte:head><title>Verlauf · Rommé</title></svelte:head>
 
 <h1 class="page-title">Verlauf</h1>
 
-{#if data.games.length === 0}
-	<div class="empty-state">Noch keine beendeten Spiele.</div>
-{:else}
-	<div class="card">
-		<ul class="list">
-			{#each data.games as game (game.id)}
-				{@const winnerName = game.winnerParticipant?.player.name ?? '?'}
-				<li class="list-item">
-					<a href={resolve('/games/[id]/results', { id: game.id })} style="flex: 1; min-width: 0;">
-						<div class="list-item-title">
-							{new Date(game.finishedAt ?? game.startedAt).toLocaleString('de-DE', {
-								day: '2-digit',
-								month: '2-digit',
-								year: 'numeric',
-								hour: '2-digit',
-								minute: '2-digit'
-							})}
-						</div>
-						<div class="muted">
-							{game.participants.length} Spieler &middot; {game.rounds.length} Runden
-						</div>
-					</a>
-					<div class="btn-row" style="width: auto; align-items: center; flex-shrink: 0;">
-						<span class="winner-badge">🏆 {winnerName}</span>
-						<form method="POST" action="?/remove" use:enhance onsubmit={confirmDelete}>
-							<input type="hidden" name="gameId" value={game.id} />
-							<button type="submit" class="btn btn-danger btn-sm" title="Spiel löschen">🗑</button>
-						</form>
-					</div>
-				</li>
+{#each data.games as game (game.id)}
+	<article class="card">
+		<div class="card-head">
+			<a class="grow" href={resolve('/games/[id]/results', { id: game.id })}>
+				<h2 class="card-title">
+					🏆 {joinNames(game.standings.filter((s) => s.rank === 1).map((s) => s.name))}
+				</h2>
+				<span class="muted">{formatDateTime(game.date)} · {game.rounds} Runden</span>
+			</a>
+			<form
+				method="POST"
+				action="?/remove"
+				use:enhance={confirmFirst(
+					'Dieses Spiel mit allen Runden endgültig löschen? Es fehlt dann auch in Statistik und Kasse.'
+				)}
+			>
+				<input type="hidden" name="gameId" value={game.id} />
+				<button class="icon-btn" aria-label="Spiel vom {formatDateTime(game.date)} löschen">
+					<Icon name="trash" size={18} />
+				</button>
+			</form>
+		</div>
+		<div class="result-line">
+			{#each game.standings as s (s.participantId)}
+				<span>{s.name} <strong>{s.total}</strong></span>
 			{/each}
-		</ul>
-	</div>
-{/if}
+		</div>
+	</article>
+{:else}
+	<div class="empty-state">Noch keine beendeten Spiele.</div>
+{/each}

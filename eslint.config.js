@@ -39,8 +39,8 @@ export default defineConfig(
 		}
 	},
 	{
-		// Override or add rule settings here, such as:
-		// 'svelte/button-has-type': 'error'
-		rules: {}
+		// test() aus node:test liefert ein Promise, auf das der Test-Runner selbst wartet.
+		files: ['tests/**/*.ts'],
+		rules: { '@typescript-eslint/no-floating-promises': 'off' }
 	}
 );

@@ -26,8 +26,13 @@ COPY --from=build /app/drizzle drizzle/
 ENV NODE_ENV=production
 ENV PORT=8080
 ENV DATABASE_URL=/data/romme.db
+# Erlaubt den Import größerer Backup-Dateien (Standard wären 512 KB).
+ENV BODY_SIZE_LIMIT=50M
 
 EXPOSE 8080
 VOLUME ["/data"]
+
+HEALTHCHECK --interval=60s --timeout=5s --start-period=30s \
+	CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1
 
 CMD ["node", "build"]

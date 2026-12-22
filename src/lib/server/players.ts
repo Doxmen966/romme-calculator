@@ -4,44 +4,71 @@ import { asc, eq } from 'drizzle-orm';
 
 export type Player = typeof players.$inferSelect;
 
-export async function getActivePlayers(): Promise<Player[]> {
-	return db.query.players.findMany({
-		where: eq(players.isArchived, false),
-		orderBy: asc(players.name)
-	});
+const MAX_NAME_LENGTH = 40;
+
+function getPlayers(isArchived: boolean): Player[] {
+	return db.query.players
+		.findMany({ where: eq(players.isArchived, isArchived), orderBy: asc(players.name) })
+		.sync()
+		.sort((a, b) => a.name.localeCompare(b.name, 'de'));
 }
 
-export async function createPlayer(name: string): Promise<Player> {
+export const getActivePlayers = () => getPlayers(false);
+export const getArchivedPlayers = () => getPlayers(true);
+
+/** Prüft den Namen; gleiche Namen wären in Tabellen und Statistik nicht zu unterscheiden. */
+function validName(name: string, ownId?: string): string {
 	const trimmed = name.trim();
-	if (!trimmed) {
-		throw new Error('Der Name darf nicht leer sein.');
+	if (!trimmed) throw new Error('Der Name darf nicht leer sein.');
+	if (trimmed.length > MAX_NAME_LENGTH) {
+		throw new Error(`Der Name darf höchstens ${MAX_NAME_LENGTH} Zeichen lang sein.`);
 	}
 
-	const [player] = await db.insert(players).values({ name: trimmed }).returning();
-	return player;
+	const key = trimmed.toLocaleLowerCase('de');
+	const same = db.query.players
+		.findMany()
+		.sync()
+		.find((p) => p.id !== ownId && p.name.trim().toLocaleLowerCase('de') === key);
+	if (same?.isArchived) {
+		throw new Error(
+			`„${same.name}“ gibt es schon unter den entfernten Spielern. Dort kannst du den Spieler wiederherstellen.`
+		);
+	}
+	if (same) throw new Error(`Einen Spieler namens „${same.name}“ gibt es schon.`);
+	return trimmed;
 }
 
-export async function renamePlayer(playerId: string, newName: string): Promise<void> {
-	const trimmed = newName.trim();
-	if (!trimmed) {
-		throw new Error('Der Name darf nicht leer sein.');
-	}
+export function createPlayer(name: string): Player {
+	return db
+		.insert(players)
+		.values({ name: validName(name) })
+		.returning()
+		.get();
+}
 
-	await db.update(players).set({ name: trimmed }).where(eq(players.id, playerId));
+export function renamePlayer(playerId: string, newName: string) {
+	db.update(players)
+		.set({ name: validName(newName, playerId) })
+		.where(eq(players.id, playerId))
+		.run();
 }
 
 /**
  * Entfernt einen Spieler. Spieler mit vorhandener Spielhistorie werden nur archiviert
  * (bleiben für Statistiken erhalten), unbenutzte Spieler werden endgültig gelöscht.
  */
-export async function removePlayer(playerId: string): Promise<void> {
-	const hasHistory = await db.query.gameParticipants.findFirst({
-		where: eq(gameParticipants.playerId, playerId)
-	});
+export function removePlayer(playerId: string) {
+	const hasHistory = db.query.gameParticipants
+		.findFirst({ where: eq(gameParticipants.playerId, playerId) })
+		.sync();
 
 	if (hasHistory) {
-		await db.update(players).set({ isArchived: true }).where(eq(players.id, playerId));
+		db.update(players).set({ isArchived: true }).where(eq(players.id, playerId)).run();
 	} else {
-		await db.delete(players).where(eq(players.id, playerId));
+		db.delete(players).where(eq(players.id, playerId)).run();
 	}
+}
+
+export function restorePlayer(playerId: string) {
+	db.update(players).set({ isArchived: false }).where(eq(players.id, playerId)).run();
 }

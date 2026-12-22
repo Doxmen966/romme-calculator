@@ -6,10 +6,7 @@ services:
     restart: unless-stopped
     ports:
       - '1235:8080'
-    environment:
-      # WICHTIG: muss exakt der URL entsprechen, über die du die App aufrufst
-      # (Protokoll + IP/Domain + Port), sonst schlagen alle Formulare mit
-      # "Cross-site POST form submissions are forbidden" fehl.
-      - ORIGIN=http://192.168.178.15:1235
     volumes:
       - ./data:/data
+    labels:
+      net.unraid.docker.webui: 'http://[IP]:[PORT:8080]/'

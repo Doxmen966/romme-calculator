@@ -1,55 +1,66 @@
 import { db } from './db';
-import { gameParticipants, games, roundScores, rounds } from './db/schema';
+import { gameParticipants, games, players, roundScores, rounds } from './db/schema';
 import { and, desc, eq, inArray } from 'drizzle-orm';
+import { getStandings } from '#lib/scoring.js';
 
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 6;
+const MAX_POINTS = 9999;
 
 const gameWithRelations = {
 	with: {
-		participants: { with: { player: true } },
-		rounds: { with: { scores: true } },
-		winnerParticipant: { with: { player: true } }
+		participants: { with: { player: true }, orderBy: gameParticipants.turnOrder },
+		rounds: { with: { scores: true }, orderBy: rounds.roundNumber }
 	}
 } as const;
 
-export type GameWithRelations = NonNullable<
-	Awaited<ReturnType<typeof db.query.games.findFirst<typeof gameWithRelations>>>
->;
+export type GameWithRelations = NonNullable<ReturnType<typeof getGame>>;
 export type ParticipantWithPlayer = GameWithRelations['participants'][number];
 export type RoundWithScores = GameWithRelations['rounds'][number];
+export type PointsByParticipant = Record<string, number>;
 
-export async function getInProgressGames() {
-	return db.query.games.findMany({
-		where: eq(games.status, 'in_progress'),
-		orderBy: desc(games.startedAt),
-		with: { participants: { with: { player: true } } }
-	});
+/** Teilnehmer sind nach Geber-Reihenfolge sortiert, Runden nach Rundennummer. */
+export function getGame(gameId: string) {
+	return db.query.games.findFirst({ where: eq(games.id, gameId), ...gameWithRelations }).sync();
 }
 
-export async function getFinishedGames() {
-	return db.query.games.findMany({
-		where: eq(games.status, 'finished'),
-		orderBy: desc(games.finishedAt),
-		with: {
-			participants: { with: { player: true } },
-			rounds: true,
-			winnerParticipant: { with: { player: true } }
-		}
-	});
+export function getInProgressGames() {
+	return db.query.games
+		.findMany({
+			where: eq(games.status, 'in_progress'),
+			orderBy: desc(games.startedAt),
+			...gameWithRelations
+		})
+		.sync();
 }
 
-export async function getGame(gameId: string): Promise<GameWithRelations | undefined> {
-	return db.query.games.findFirst({
-		where: eq(games.id, gameId),
-		...gameWithRelations
-	});
+export function getFinishedGames() {
+	return db.query.games
+		.findMany({
+			where: eq(games.status, 'finished'),
+			orderBy: desc(games.finishedAt),
+			...gameWithRelations
+		})
+		.sync();
 }
 
-export async function createGame(
-	playerIdsInOrder: string[],
-	centsPerPoint: number | null
-): Promise<GameWithRelations> {
+function requireGame(gameId: string): GameWithRelations {
+	const game = getGame(gameId);
+	if (!game) throw new Error('Spiel wurde nicht gefunden.');
+	return game;
+}
+
+function requireRunningGame(gameId: string): GameWithRelations {
+	const game = requireGame(gameId);
+	if (game.status !== 'in_progress') throw new Error('Das Spiel ist bereits beendet.');
+	return game;
+}
+
+export function getNextRoundNumber(game: Pick<GameWithRelations, 'rounds'>): number {
+	return Math.max(0, ...game.rounds.map((r) => r.roundNumber)) + 1;
+}
+
+export function createGame(playerIdsInOrder: string[], centsPerPoint: number | null): string {
 	if (playerIdsInOrder.length < MIN_PLAYERS || playerIdsInOrder.length > MAX_PLAYERS) {
 		throw new Error(`Ein Spiel benötigt zwischen ${MIN_PLAYERS} und ${MAX_PLAYERS} Spieler.`);
 	}
@@ -57,170 +68,129 @@ export async function createGame(
 		throw new Error('Jeder Spieler darf nur einmal ausgewählt werden.');
 	}
 
-	const [game] = await db.insert(games).values({ centsPerPoint }).returning();
-
-	await db.insert(gameParticipants).values(
-		playerIdsInOrder.map((playerId, index) => ({
-			gameId: game.id,
-			playerId,
-			turnOrder: index
-		}))
-	);
-
-	return (await getGame(game.id))!;
-}
-
-function orderedParticipants(game: Pick<GameWithRelations, 'participants'>) {
-	return [...game.participants].sort((a, b) => a.turnOrder - b.turnOrder);
-}
-
-/** Anzahl Runden für einen vollen Geber-Durchlauf (= Anzahl Spieler). */
-export function getCycleLength(game: Pick<GameWithRelations, 'participants'>): number {
-	return game.participants.length;
-}
-
-/** Wer in Runde `roundNumber` (1-basiert) gibt bzw. geben wird. */
-export function getDealerForRoundNumber(
-	game: Pick<GameWithRelations, 'participants'>,
-	roundNumber: number
-): ParticipantWithPlayer {
-	const ordered = orderedParticipants(game);
-	return ordered[(roundNumber - 1) % ordered.length];
-}
-
-/** Wer in der nächsten, noch nicht gespielten Runde gibt. */
-export function getCurrentDealer(game: GameWithRelations): ParticipantWithPlayer {
-	return getDealerForRoundNumber(game, game.rounds.length + 1);
-}
-
-export function getTotalScores(game: GameWithRelations): Record<string, number> {
-	const totals: Record<string, number> = {};
-	for (const p of game.participants) totals[p.id] = 0;
-	for (const round of game.rounds) {
-		for (const score of round.scores) {
-			totals[score.gameParticipantId] = (totals[score.gameParticipantId] ?? 0) + score.points;
+	return db.transaction((tx) => {
+		const known = tx.select().from(players).where(inArray(players.id, playerIdsInOrder)).all();
+		if (known.length !== playerIdsInOrder.length) {
+			throw new Error('Mindestens ein Spieler existiert nicht mehr.');
 		}
-	}
-	return totals;
+
+		const game = tx.insert(games).values({ centsPerPoint }).returning().get();
+		tx.insert(gameParticipants)
+			.values(
+				playerIdsInOrder.map((playerId, turnOrder) => ({ gameId: game.id, playerId, turnOrder }))
+			)
+			.run();
+		return game.id;
+	});
 }
 
-export type RoundCumulative = {
-	roundNumber: number;
-	cumulativeByParticipant: Record<string, number>;
-};
-
-export function getCumulativeScoresByRound(game: GameWithRelations): RoundCumulative[] {
-	const running: Record<string, number> = {};
-	for (const p of game.participants) running[p.id] = 0;
-
-	return [...game.rounds]
-		.sort((a, b) => a.roundNumber - b.roundNumber)
-		.map((round) => {
-			for (const score of round.scores) {
-				running[score.gameParticipantId] = (running[score.gameParticipantId] ?? 0) + score.points;
-			}
-			return { roundNumber: round.roundNumber, cumulativeByParticipant: { ...running } };
-		});
-}
-
-function assertAllParticipantsCovered(
-	game: GameWithRelations,
-	pointsByParticipantId: Record<string, number>
-) {
-	const participantIds = new Set(game.participants.map((p) => p.id));
-	const givenIds = new Set(Object.keys(pointsByParticipantId));
-	if (
-		participantIds.size !== givenIds.size ||
-		![...participantIds].every((id) => givenIds.has(id))
-	) {
+function assertValidPoints(game: GameWithRelations, points: PointsByParticipant) {
+	const ids = Object.keys(points);
+	if (ids.length !== game.participants.length || !game.participants.every((p) => p.id in points)) {
 		throw new Error('Es müssen für alle Spieler Punkte angegeben werden.');
 	}
+	if (!Object.values(points).every((p) => Number.isInteger(p) && Math.abs(p) <= MAX_POINTS)) {
+		throw new Error('Bitte nur ganze Zahlen als Punkte eingeben.');
+	}
 }
 
-export async function addRound(gameId: string, pointsByParticipantId: Record<string, number>) {
-	const game = await getGame(gameId);
-	if (!game) throw new Error('Spiel wurde nicht gefunden.');
-	if (game.status !== 'in_progress') throw new Error('Das Spiel ist bereits beendet.');
+/**
+ * `expectedRoundNumber` ist die Rundennummer, die beim Eintragen angezeigt wurde. Weicht sie ab, hat
+ * jemand anderes (oder ein doppelter Tipp) die Runde schon gespeichert.
+ */
+export function addRound(gameId: string, expectedRoundNumber: number, points: PointsByParticipant) {
+	db.transaction((tx) => {
+		const game = requireRunningGame(gameId);
+		assertValidPoints(game, points);
 
-	assertAllParticipantsCovered(game, pointsByParticipantId);
-
-	const [round] = await db
-		.insert(rounds)
-		.values({ gameId, roundNumber: game.rounds.length + 1 })
-		.returning();
-
-	await db.insert(roundScores).values(
-		Object.entries(pointsByParticipantId).map(([gameParticipantId, points]) => ({
-			roundId: round.id,
-			gameParticipantId,
-			points
-		}))
-	);
-
-	return (await getGame(gameId))!;
-}
-
-/** Korrigiert die Punkte einer bereits gespeicherten Runde; funktioniert auch nach Spielende
- * (dann wird der Gewinner neu berechnet). */
-export async function updateRound(
-	gameId: string,
-	roundId: string,
-	pointsByParticipantId: Record<string, number>
-) {
-	const game = await getGame(gameId);
-	if (!game) throw new Error('Spiel wurde nicht gefunden.');
-
-	const round = game.rounds.find((r) => r.id === roundId);
-	if (!round) throw new Error('Runde wurde nicht gefunden.');
-
-	assertAllParticipantsCovered(game, pointsByParticipantId);
-
-	for (const [gameParticipantId, points] of Object.entries(pointsByParticipantId)) {
-		await db
-			.update(roundScores)
-			.set({ points })
-			.where(
-				and(eq(roundScores.roundId, roundId), eq(roundScores.gameParticipantId, gameParticipantId))
+		const roundNumber = getNextRoundNumber(game);
+		if (roundNumber !== expectedRoundNumber) {
+			throw new Error(
+				`Runde ${expectedRoundNumber} wurde inzwischen geändert, vielleicht auf einem anderen Gerät. ` +
+					'Bitte prüfe den Punktestand.'
 			);
-	}
+		}
 
-	if (game.status === 'finished') {
-		const updatedGame = (await getGame(gameId))!;
-		const totals = getTotalScores(updatedGame);
-		const winnerParticipantId = Object.entries(totals).sort((a, b) => a[1] - b[1])[0][0];
-		await db.update(games).set({ winnerParticipantId }).where(eq(games.id, gameId));
-	}
-
-	return (await getGame(gameId))!;
+		const round = tx.insert(rounds).values({ gameId, roundNumber }).returning().get();
+		tx.insert(roundScores)
+			.values(
+				Object.entries(points).map(([gameParticipantId, value]) => ({
+					roundId: round.id,
+					gameParticipantId,
+					points: value
+				}))
+			)
+			.run();
+	});
 }
 
-export async function finishGame(gameId: string) {
-	const game = await getGame(gameId);
-	if (!game) throw new Error('Spiel wurde nicht gefunden.');
-	if (game.rounds.length === 0) {
-		throw new Error('Ein Spiel ohne Runden kann nicht beendet werden.');
-	}
+/** Korrigiert eine Runde, auch nach Spielende (dann wird der Gewinner neu bestimmt). */
+export function updateRound(gameId: string, roundId: string, points: PointsByParticipant) {
+	db.transaction((tx) => {
+		const game = requireGame(gameId);
+		if (!game.rounds.some((r) => r.id === roundId)) throw new Error('Runde wurde nicht gefunden.');
+		assertValidPoints(game, points);
 
-	const totals = getTotalScores(game);
-	const winnerParticipantId = Object.entries(totals).sort((a, b) => a[1] - b[1])[0][0];
+		for (const [gameParticipantId, value] of Object.entries(points)) {
+			tx.update(roundScores)
+				.set({ points: value })
+				.where(
+					and(
+						eq(roundScores.roundId, roundId),
+						eq(roundScores.gameParticipantId, gameParticipantId)
+					)
+				)
+				.run();
+		}
 
-	await db
-		.update(games)
-		.set({ status: 'finished', finishedAt: new Date(), winnerParticipantId })
-		.where(eq(games.id, gameId));
-
-	return (await getGame(gameId))!;
+		if (game.status === 'finished') {
+			tx.update(games)
+				.set({ winnerParticipantId: getStandings(requireGame(gameId))[0].participantId })
+				.where(eq(games.id, gameId))
+				.run();
+		}
+	});
 }
 
-export async function deleteGame(gameId: string) {
-	await db.delete(games).where(eq(games.id, gameId));
+/** Löscht die letzte Runde. `roundId` verhindert, dass ein doppelter Tipp zwei Runden löscht. */
+export function deleteLastRound(gameId: string, roundId: string) {
+	db.transaction((tx) => {
+		const last = requireRunningGame(gameId).rounds.at(-1);
+		if (last?.id !== roundId) throw new Error('Nur die letzte Runde kann gelöscht werden.');
+		tx.delete(rounds).where(eq(rounds.id, roundId)).run();
+	});
 }
 
-export async function setParticipantPaid(participantId: string, isPaid: boolean) {
-	await db.update(gameParticipants).set({ isPaid }).where(eq(gameParticipants.id, participantId));
+export function finishGame(gameId: string) {
+	db.transaction((tx) => {
+		const game = requireRunningGame(gameId);
+		if (game.rounds.length === 0) {
+			throw new Error('Ein Spiel ohne Runden kann nicht beendet werden.');
+		}
+		tx.update(games)
+			.set({
+				status: 'finished',
+				finishedAt: new Date(),
+				winnerParticipantId: getStandings(game)[0].participantId
+			})
+			.where(eq(games.id, gameId))
+			.run();
+	});
 }
 
-export async function getParticipantsByIds(ids: string[]) {
-	if (ids.length === 0) return [];
-	return db.query.gameParticipants.findMany({ where: inArray(gameParticipants.id, ids) });
+/** Setzt ein (versehentlich) beendetes Spiel fort. */
+export function reopenGame(gameId: string) {
+	requireGame(gameId);
+	db.update(games)
+		.set({ status: 'in_progress', finishedAt: null, winnerParticipantId: null })
+		.where(eq(games.id, gameId))
+		.run();
+}
+
+export function deleteGame(gameId: string) {
+	db.delete(games).where(eq(games.id, gameId)).run();
+}
+
+export function setParticipantPaid(participantId: string, isPaid: boolean) {
+	db.update(gameParticipants).set({ isPaid }).where(eq(gameParticipants.id, participantId)).run();
 }
